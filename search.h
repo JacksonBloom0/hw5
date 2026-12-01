@@ -14,15 +14,20 @@
 // #include "examples/robot_selector.h" // EXAMPLE
 
 struct Robot {
-	Robot(int r, double d=TETHER_LENGTH) : robot(r), distance(d) {}
+	Robot(int r, double d=TETHER_LENGTH, int p=0, int v=0)
+		: robot(r), distance(d), position(p), version(v) {}
 	int robot;
-	double distance;
+	double distance; // Negative signal strength: smaller means stronger.
+	int position; // Prefer less-explored paths when signals are equal.
+	int version; // Identifies outdated heap entries.
 	
 	bool operator<(const Robot& rhs) const {
-		return this->distance < rhs.distance;
+		return rhs > *this;
 	}
 	bool operator>(const Robot& rhs) const {
-		return this->distance > rhs.distance;
+		if (distance != rhs.distance) return distance > rhs.distance;
+		if (position != rhs.position) return position > rhs.position;
+		return robot > rhs.robot;
 	}
 	bool operator==(const Robot& rhs) const {
 		return std::abs(this->distance - rhs.distance) < 0.00001;
@@ -53,7 +58,6 @@ private:
 
   // bool isReachable(int robot) const; // EXAMPLE
 
-  double distance(Location, int robot) const;
   std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > getSignalHeap(const std::vector<int>& last_segs, const std::vector<std::vector<int> >& debris_segs) const; // min heap
 
   int getSignalStrength(int robot, const std::vector<std::vector<int> >& debris_segments) const;
