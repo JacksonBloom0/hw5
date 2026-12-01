@@ -3,6 +3,7 @@
  */
 
 #include "seafloor_survey.h"
+#include <algorithm>
 
 void SeafloorSurvey::recordDebris(Location location)
 {
@@ -20,9 +21,13 @@ int SeafloorSurvey::getSignalStrength(Location location) const
   return 0;
 }
 
-/* EXAMPLE
+/* EXAMPLE */
 bool SeafloorSurvey::hasDebris() const
 {
   return !debrisLocations.empty();
 }
-*/
+
+// double SeafloorSurvey::distance(Location l, int robot) const
+// {
+//   int x = std::min(std::abs(robot - l.robot), robot + l.robot % )
+// }

@@ -14,10 +14,14 @@ public:
   void recordDebris(Location location);
   int getSignalStrength(Location location) const;
 
-  // bool hasDebris() const; // EXAMPLE
+  bool hasDebris() const; // EXAMPLE
+  
+  Location last_debris_recorded() const {
+    return debrisLocations[debrisLocations.size() - 1];
+  }
 
 private:
   std::vector<Location> debrisLocations; // TOY APPROACH
 
-  // int discoveriesRecorded = 0; // EXAMPLE
+  int discoveriesRecorded = 0; // EXAMPLE
 };
