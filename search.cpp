@@ -2,119 +2,107 @@
  * STUDENT CODE - EDIT THIS FILE
  */
 
-#include "search.h"
+ #include <cmath> // search.h uses std::abs
+ #include "search.h"
+ 
+ #include <algorithm>
+ #include <queue>
+ #include <functional>
+ #include <vector>
+ 
+ Search::Search(Mothership &mothership)
+		 : mothership(mothership)
+ {
+ }
 
-#include <algorithm>
-#include <cmath>
-#include <queue>
-#include <functional>
-#include <iostream>
+ int Search::getSignalStrength(int robot, const std::vector<std::vector<int> >& debris_segments) const {
+	const int position = mothership.getRobotPosition(robot);
+	const int paths[] = {robot, 
+											(robot + mothership.getRobotCount() - 1) % mothership.getRobotCount(),
+											(robot + 1) % mothership.getRobotCount()};
+	int signal = 0;
 
-std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > Search::getDistanceHeap(const std::vector<int>& last_segs) const // min heap
-{
-	std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > r_distances; // min heap
-	for (int r = 0; r < mothership.getRobotCount(); ++r) { // O(N)
-		if (mothership.getRobotPosition(r) <= last_segs[r]) {
-			r_distances.push(Robot(r, distance(seafloorSurvey.last_debris_recorded(), r)));
-		}
+	for (int i = 0; i < 3; ++i) {
+		// Discoveries on each path are sorted because robots only move forward.
+		const std::vector<int> &segments = debris_segments[paths[i]];
+		auto first = std::lower_bound(segments.begin(), segments.end(), position - SIGNAL_RANGE);
+		auto last = std::upper_bound(segments.begin(), segments.end(), position + SIGNAL_RANGE);
+		signal += static_cast<int>(last - first);
 	}
-	return r_distances;
+	return signal;
 }
 
-
-Search::Search(Mothership &mothership)
-    : mothership(mothership)
-// , robotSelector(mothership, seafloorSurvey) /* EXAMPLE
+std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > Search::getSignalHeap(const std::vector<int>& last_segs, 
+																																													const std::vector<std::vector<int> >& debris_segs) const // min heap
 {
-}
-
-
-double Search::distance(Location l, int robot) const
-{
-  int x = std::min(std::abs(robot - l.robot), (robot + l.robot) % mothership.getRobotCount());
-	int y = std::abs(l.segment - mothership.getRobotPosition(robot));
-
-	return std::sqrt(x * x + y * y);
-}
-
-SearchResult Search::findShipwreck()
-{
-	const std::vector<Location> &abysses = mothership.getAbysses();
-	std::vector<int> last_segments(mothership.getRobotCount(), TETHER_LENGTH);
-
-	// std::vector<int> distances(mothership.getRobotCount(), TETHER_LENGTH);
-
-	for (const Location &abyss : abysses) // O(A)
-	{
-		// std::cout << "abyss at: " << abyss.robot << ", " << abyss.segment << std::endl;
-		if (abyss.segment < last_segments[abyss.robot]) {
-			last_segments[abyss.robot] = abyss.segment;
+	std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > r_signals; // min heap
+	for (int r = 0; r < mothership.getRobotCount(); ++r) {
+		if (mothership.getRobotPosition(r) < last_segs[r]) {
+			// Reuse Robot.distance as the priority: negative signal makes stronger signals win.
+			r_signals.push(Robot(r, -getSignalStrength(r, debris_segs)));
 		}
 	}
+	return r_signals;
+};
+ 
+ SearchResult Search::findShipwreck()
+ {
+	 const int robot_count = mothership.getRobotCount();
+	 const std::vector<Location> &abysses = mothership.getAbysses();
+	 std::vector<int> last_segments(robot_count, TETHER_LENGTH);
+	 std::vector<std::vector<int> > debris_segments(robot_count);
+ 
+	 for (const Location &abyss : abysses) // O(A)
+	 {
+		 // last_segments is the last safe segment, not the abyss itself.
+		 last_segments[abyss.robot] = std::min(last_segments[abyss.robot], abyss.segment - 1);
+	 }
+ 
+	 int robot = 0;
+	 while (robot < robot_count && !seafloorSurvey.hasDebris())
+	 {
+		 /* Find debris by sending robots out naively (no information currently). */
+		 if (mothership.getRobotPosition(robot) >= last_segments[robot]) {
+			 robot++;
+			 continue;
+		 }
+		 mothership.switchToRobot(robot);
+ 
+		 while (mothership.getRobotPosition(robot) < last_segments[robot]) {
+			 const int safeDistance = last_segments[robot] - mothership.getRobotPosition(robot);
+			 DriveResult result = mothership.driveActiveRobot(
+					 std::min(MAX_SEGMENTS_PER_DRIVE, safeDistance));
+ 
+			 if (result.reason == DriveStopReason::ShipwreckFound)
+			 {
+				 return SearchResult{true, Location{robot, mothership.getRobotPosition(robot)}};
+			 }
+ 
+			 if (result.reason == DriveStopReason::DebrisFound)
+			 {
+				 seafloorSurvey.recordDebris({robot, mothership.getRobotPosition(robot)});
+				 debris_segments[robot].push_back(mothership.getRobotPosition(robot));
+				 break;
+			 }
+		 }
+		 robot++;
+	 }
+ 
+	 if (!seafloorSurvey.hasDebris()) {
+		 return SearchResult{false, Location{}};
+	 }
+	 std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > r_signals = getSignalHeap(last_segments, debris_segments);
+	/* Found information: prioritize robots with more nearby discovered debris. */
 
-	// std::cout << "robot count: " << mothership.getRobotCount() << std::endl;
-
-	int robot = 0;
-	while(robot < mothership.getRobotCount() && !seafloorSurvey.hasDebris()) // O(N*MAX)
-	{ 
-		/* Find debris by sending robots out naively (no information currently) */
-		mothership.switchToRobot(robot);
-		// std::cout << "last segment: " << last_segments[robot] << std::endl;
-		while (mothership.getRobotPosition(robot) < last_segments[robot]) {
-			// std::cout << robot << ": " << mothership.getRobotPosition(robot) << std::endl;
-
-			const int safeDistance = last_segments[robot] - mothership.getRobotPosition(robot) - 1;
-			// std::cout << "safeDistance == "<< safeDistance << std::endl;
-			// std::cout << "drive distance == "<< std::min(MAX_SEGMENTS_PER_DRIVE, safeDistance) << std::endl;
-			
-			DriveResult result = mothership.driveActiveRobot(
-					std::min(MAX_SEGMENTS_PER_DRIVE - 1, safeDistance));
-
-			// std::cout << "drove" << std::endl;
-
-			if (result.reason == DriveStopReason::ShipwreckFound)
-			{
-				return SearchResult{true, Location{robot, mothership.getRobotPosition(robot)}};
-			}
-
-			if (result.reason == DriveStopReason::DebrisFound)
-			{
-				seafloorSurvey.recordDebris({robot, mothership.getRobotPosition(robot)});
-				break;
-			}
-		}
-		// std::cout << "incrementing robot" << std::endl;
-		robot++;
-
-	}
-
-	if (robot == mothership.getRobotCount()) {
-		throw std::logic_error("Error: Nothing found.");
-	}
-
-
-	std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > r_distancs = getDistanceHeap(last_segments);
-	/* Found information: 1 debris. We can assume that more debris or the ship is present...
-	send nearby robots to look
-	*/
-
-	while(!r_distancs.empty()) {  // O(N*MAX)
-
-		Robot closest_bot = r_distancs.top();
-		int next_closest_dist = TETHER_LENGTH; // Max int
-		r_distancs.pop();
-		if (!r_distancs.empty()) {
-			next_closest_dist = r_distancs.top().distance;
-		}
+	while (!r_signals.empty()) {
+		Robot closest_bot = r_signals.top();
+		r_signals.pop();
+		bool rebuilt_heap = false;
 
 		mothership.switchToRobot(closest_bot.robot);
-		while(mothership.getRobotPosition(closest_bot.robot) < last_segments[closest_bot.robot] && 
-					closest_bot.distance < next_closest_dist)
+		while (mothership.getRobotPosition(closest_bot.robot) < last_segments[closest_bot.robot])
 		{
-			const int safeDistance = last_segments[closest_bot.robot] - mothership.getRobotPosition(closest_bot.robot) - 1;
-			// std::cout << "closest_bot.distance: " << closest_bot.distance << ", last_segments[closest_bot.robot]: " << last_segments[closest_bot.robot] << std::endl;
-			// std::cout << "safeDistance == " << safeDistance << std::endl;
-			// std::cout << "drive distance == "<< std::min(MAX_SEGMENTS_PER_DRIVE, safeDistance) << std::endl;
+			const int safeDistance = last_segments[closest_bot.robot] - mothership.getRobotPosition(closest_bot.robot);
 			DriveResult result = mothership.driveActiveRobot(
 					std::min(MAX_SEGMENTS_PER_DRIVE, safeDistance));
 
@@ -126,66 +114,24 @@ SearchResult Search::findShipwreck()
 			if (result.reason == DriveStopReason::DebrisFound)
 			{
 				seafloorSurvey.recordDebris({closest_bot.robot, mothership.getRobotPosition(closest_bot.robot)});
+				debris_segments[closest_bot.robot].push_back(mothership.getRobotPosition(closest_bot.robot));
 
-				r_distancs = getDistanceHeap(last_segments);
+				r_signals = getSignalHeap(last_segments, debris_segments);
+				rebuilt_heap = true;
 				break;
 			}
+
+			closest_bot.distance = -getSignalStrength(closest_bot.robot, debris_segments);
+			if (!r_signals.empty() && closest_bot.distance > r_signals.top().distance) {
+				break;
+			}
+			// On equal signals, continue with this robot to avoid switching costs.
+		}
+
+		if (!rebuilt_heap && mothership.getRobotPosition(closest_bot.robot) < last_segments[closest_bot.robot]) {
+			r_signals.push(closest_bot);
 		}
 	}
 
 	return SearchResult{false, Location{}};
-
 }
-
-/*
-
-// TOY APPROACH - Depth First Search - (CHANGE OR REPLACE)
-const std::vector<Location> &abysses = mothership.getAbysses();
-for (int robot = 0; robot < mothership.getRobotCount(); ++robot)
-{
-	bool hasAbyss = false;
-	int abyssSegment = 0;
-	for (const Location &abyss : abysses)
-	{
-		if (abyss.robot == robot)
-		{
-			hasAbyss = true;
-			abyssSegment = abyss.segment;
-			break;
-		}
-	}
-
-	int lastSegment = TETHER_LENGTH;
-	if (hasAbyss)
-	{
-		lastSegment = std::min(TETHER_LENGTH, abyssSegment - 1);
-	}
-
-	if (mothership.getRobotPosition(robot) >= lastSegment)
-	{
-		continue;
-	}
-	mothership.switchToRobot(robot);
-
-	while (mothership.getRobotPosition(robot) < lastSegment)
-	{
-		const int safeDistance = lastSegment - mothership.getRobotPosition(robot);
-		DriveResult result = mothership.driveActiveRobot(
-				std::min(MAX_SEGMENTS_PER_DRIVE, safeDistance));
-
-		if (result.reason == DriveStopReason::ShipwreckFound)
-		{
-			return SearchResult{true, Location{robot, mothership.getRobotPosition(robot)}};
-		}
-
-		if (result.reason == DriveStopReason::DebrisFound)
-		{
-			seafloorSurvey.recordDebris({robot, mothership.getRobotPosition(robot)});
-		}
-	}
-}
-
-return SearchResult{false, Location{}};
-
-
-*/

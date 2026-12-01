@@ -54,5 +54,9 @@ private:
   // bool isReachable(int robot) const; // EXAMPLE
 
   double distance(Location, int robot) const;
-  std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > getDistanceHeap(const std::vector<int>& last_segs) const; // min heap
+  std::priority_queue<Robot, std::vector<Robot>, std::greater<Robot> > getSignalHeap(const std::vector<int>& last_segs, const std::vector<std::vector<int> >& debris_segs) const; // min heap
+
+  int getSignalStrength(int robot, const std::vector<std::vector<int> >& debris_segments) const;
+
+
 };
